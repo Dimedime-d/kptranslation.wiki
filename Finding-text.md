@@ -12,7 +12,7 @@ Code bytes | Function |
 06 00 00 00 13 FF FF 7F **95** 00 00 00 | Sets text y-position
 **0A 00 14 00 18 FF FF 7F** | Stores the actual text in a buffer somewhere
 
-Those last bytes were key to finding other instances of "scrolling" text. Using some rudimentary Java code to automate this searching process, I was able to find the 370-something text scripts in kp_script.txt.
+Those last bytes were key to finding other instances of "scrolling" text. Using some rudimentary Java code to automate this searching process, I was able to find the 370-something text scripts in kp_script.txt. (Now deprecated, but still leaving this here for consulting various cutscene offsets)
 
 # Static text
 
