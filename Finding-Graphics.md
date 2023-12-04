@@ -77,8 +77,35 @@ Note that the emulator can go through this decompression routine multiple times 
 
 ![trace2](https://github.com/Dimedime-d/kptranslation/assets/73413313/c322c4f5-9d14-4223-91c4-9f60aef18565)
 
+Note: I've already annotated address 0x08092190 as "LZDecomp2", which is why it shows up as such. 
+
 r1 contains the value 0x0200ABB0, the same as the address I found in the DMA map. I can infer that this is the "destination" address. r0, then must contain the "source" address of the compressed tileset data (recognize the GBA pointers starting with 08).
 
 I've now found the tileset pointer. 0x0819C3A4 contains the compressed tileset data. You can do similar write breakpoints to locate the tilemap and palette. In terms of data size, the tilemap and palette shouldn't change, but the compressed tileset of the translated splash screen may not fit in the original space (and sure enough, it didn't). So, more work must be done to see how the value "0819C3A4" ends up in r0, so the new compressed tileset can be re-pointed.
 
-# Pointer Deconstruction (WIP)
+# Pointer Deconstruction
+
+I want to find a new spot in execution where the value 0819C3A4 is loaded into r0, so I load state again, and set a new breakpoint: r0=0x0819C3A4.
+
+It turns out that this value is the result of addition between 2 values: 0x08138C54 in r0 and 0x63750 in r8. The former happens to be a "master" pointer to various graphical data in the ROM, and the latter is the offset. Now I break when r8=0x63750. 
+
+It turns out that r0 was originally 0x63750. Break again, and you'll find that 0x63750 was loaded from 0x080AD254 in the ROM (note that the endianness of this value in the ROM; the smallest happen to be first, as this value is little-endian):
+
+![rom](https://github.com/Dimedime-d/kptranslation/assets/73413313/a02ddb1d-991b-4062-81e6-22d90177f8b5)
+
+It turns out that this data is in the middle of some script code, where this sequence of bytes in the ROM near 0x080AD254 are read in order to do different operations. The 32-bit value 00063750 is preceded by the byte sequence "09 00 00 00 00 00 00 00", which has something to do with loading tilesets. The 32-bit value 00004311 located after the highlighted data also seems suspicious. In my trace of 0x08092190, that was the value of r2. It turns out this is the size of the compressed tileset data (in bytes). To use this subroutine, it's important to also change this value when replacing the tileset!
+
+In the screenshot above, you'll also probably notice the 32-bit values at 0x080AD264 and 0x080AD274: 0x79DF0 and 0x7B560. Re-constructing the pointer using the "master" offset 0x08138C54 shows that these point to the tilemap and palette data, respectively, both uncompressed. The tilemap is 0x4B0 bytes big while the palette is 0x100 bytes big, which sounds correct with their locations in RAM.
+
+# Replacing Graphics
+
+So, once the pointers (and the methodology for computing pointers) is found, the graphics replacement process is as follows:
+1. Make a custom .png of the splash screen with translated text (this is the longest step for me!).
+2. Re-quantize the .png to the correct palette used by the game.
+3. Format the .png into binary tileset and tilemap data.
+4. Compress the tileset data (may be optional, varies with different tilesets).
+5. .incbin the tileset and tilemap data using armips into free space in the ROM.
+6. Over-write the values at 0x080AD254 and 0x080AD264 using the locations to the new tileset and tilemap, offsetting them by "master" offset 0x08138C54.
+7. Also overwrite the value at 0x080AD258 with the uncompressed size of the new tileset.
+
+Note that the palette isn't replaced at all. This is a stylistic choice by me, to keep the graphics as close to the original game as possible.
