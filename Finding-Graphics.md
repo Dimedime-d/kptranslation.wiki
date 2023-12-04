@@ -12,6 +12,8 @@ Usually, tileset, tilemap, and palette data are located together. Sometimes, the
 
 In the GBA, the ROM data is located at offset 0x08000000. That is, all GBA pointers start with "0x08".
 
+More GBA technical information (such as memory maps) can be found at [GBAtek](https://problemkaputt.de/gbatek.htm).
+
 # Finding data in VRAM
 
 As an example, I will find the location of the splash screen for the first world in the game, "Kururin Village".
@@ -40,3 +42,43 @@ As a naive approach, you can search the entire ROM for the hex sequence I highli
 
 So, the naive approach didn't work, so now I go through more complicated steps. This requires a more complex GBA emulator, one that supports debugging, setting breakpoints and the like. Once again, No$GBA is my emulator of choice, but other options include VBA SDL-H or mGBA for command line functionality.
 
+I want the emulator to stop as soon as the tileset data is transferred to VRAM. I load a state before reaching the splash screen, and set a write breakpoint:
+
+![bp](https://github.com/Dimedime-d/kptranslation/assets/73413313/eed66e12-0a38-4397-a94d-1373efccd927)
+
+This pauses the emulator as soon as offset 0x6000083 is equal to 0x52, as seen in the memory viewer above.
+
+Reaching the breakpoint shows the current (paused) code execution:
+![snippet1](https://github.com/Dimedime-d/kptranslation/assets/73413313/81896702-52c4-4fd7-837f-2eb1f207b0ab)
+
+It looks intimidating, but all you need to know is that the emulator is paused at line 0x08020CBE (that is to say, just after the instruction at 0x08020CBC was executed), and the "registers" (r0 through r15) are containers for 32-bit integers.
+
+If the various instructions (the column after the "(T)'s") look unfamiliar to you, you can look them up online under the ARMv9 THUMB instruction set. Sometimes, the GBA will run in "ARM" mode (4 bytes per instruction), but usually, THUMB (2 bytes per instruction) would be your reference.
+
+With my knowledge, the tileset transfer (marked by the write breakpoint) happened just as the value in r0 was stored in the location in memory referenced by r2+0x08. This memory location is in the 0x04000000 region, which deals with various controls, and input/output. Fortunately, No$GBA has a built-in visual interface that differentiates these controls:
+
+![DMA](https://github.com/Dimedime-d/kptranslation/assets/73413313/2dfbe563-cf4c-44fc-98fb-dd343b066b86)
+
+(If your GBA emulator doesn't have this I/O Map, you can always reference GBAtek to see which memory location refers to which control.)
+
+The data transfer to the 0x06000000 block happened as a result of a DMA (direct memory access) operation. There are 4 different "buses" for DMA to happen, but, as I've highlighted, I am concerned only with DMA3 at the moment. The "source" and "destination" addresses are the first and second lines I highlighted, respectively. The above screencap tells me that the data in 0x06000000 came from 0x0200ABB0 (Work RAM region). Moving to that location in the memory editor (while still keeping the emulator paused!) will sure enough show familiar tileset binary data:
+
+![wram](https://github.com/Dimedime-d/kptranslation/assets/73413313/9bd4f237-2e2f-430f-ab29-12228ac2e848)
+
+Well, now I repeat the breakpoint process. Load state, and set a write breakpoint at this new memory location. In this case, my next breakpoint would be [0200AC73]=0x52. (I also delete my previous breakpoint)
+
+In doing so, I found that the emulator stopped at 0x080921B6, in some sort of loop. I inferred that I was looking at a decompression routine. Generally, subroutines start with a few "pushes", as a way to save certain registers on the "stack", and they end with a few "pops" to retrieve them. These subroutines can get very long, but fortunately, this one is rather short. I isolated a decompression routine that starts at offset 0x08092190 and ends at 0x080921E4.
+
+Generally, subroutines have useful register values at the start, as they would likely contain information about the "source" and "destination" for the compressed and decompressed data, respectively.
+
+So, I load state again, and set an execution breakpoint at 0x08092190. The emulator will pause at _any_ time it reaches the instruction at that memory location. I load the splash screen once more.
+
+Note that the emulator can go through this decompression routine multiple times when loading the splash screen. I use my best judgement to determine which breakpoint has useful register values I need. Fortunately, for this load, the emulator paused just once, with the following trace:
+
+![trace2](https://github.com/Dimedime-d/kptranslation/assets/73413313/c322c4f5-9d14-4223-91c4-9f60aef18565)
+
+r1 contains the value 0x0200ABB0, the same as the address I found in the DMA map. I can infer that this is the "destination" address. r0, then must contain the "source" address of the compressed tileset data (recognize the GBA pointers starting with 08).
+
+I've now found the tileset pointer. 0x0819C3A4 contains the compressed tileset data. You can do similar write breakpoints to locate the tilemap and palette. In terms of data size, the tilemap and palette shouldn't change, but the compressed tileset of the translated splash screen may not fit in the original space (and sure enough, it didn't). So, more work must be done to see how the value "0819C3A4" ends up in r0, so the new compressed tileset can be re-pointed.
+
+# Pointer Deconstruction (WIP)
