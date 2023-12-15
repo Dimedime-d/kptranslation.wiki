@@ -1,4 +1,4 @@
-I have yet to transcribe the following graphical text:
+Just for reference, here are some minigame instructions and magic trick previews in the ROM.
 
 # Japanese
 
